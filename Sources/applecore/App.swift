@@ -12,7 +12,7 @@ import Probe
         .defaultSize(width: 1110, height: 720)
         .commands {
             CommandMenu("Monitor") {
-                Button("Find Process") { model.performance = false; model.find += 1 }.keyboardShortcut("f")
+                Button("Find Process") { model.performance = false; model.find = true }.keyboardShortcut("f")
                 Button("Processes") { model.performance = false }.keyboardShortcut("1")
                 Button("Performance") { model.performance = true }.keyboardShortcut("2")
                 Button("System") { model.system = true }.keyboardShortcut("3")
@@ -34,7 +34,7 @@ import Probe
     var expanded = Set<Identity>()
     var interval = 1.0
     var metric = Metric.cpu
-    var find = 0
+    var find = false
     var query = ""
     var rows = [Row]()
     var history = [Sample]()
@@ -85,7 +85,6 @@ import Probe
 
 struct Dashboard: View {
     @Bindable var model: Monitor
-    @FocusState var searching: Bool
     var body: some View {
         NavigationSplitView {
             List {
@@ -141,8 +140,7 @@ struct Dashboard: View {
                     ToolbarItem {
                         HStack {
                             Image(systemName:"magnifyingglass").foregroundStyle(.secondary)
-                            TextField("Name or PID", text: $model.query).textFieldStyle(.plain)
-                                .focused($searching).frame(width: 130)
+                            ProcessSearch(model:model).frame(width:135,height:22)
                             if !model.query.isEmpty {
                                 Button { model.query = "" } label: { Image(systemName:"xmark.circle.fill") }
                             }
@@ -170,12 +168,6 @@ struct Dashboard: View {
                         Toggle("Group by category", isOn:$model.groups)
                         Toggle("Track network by process", isOn:$model.network)
                     }
-                }
-            }
-            .onChange(of:model.find) {
-                Task { @MainActor in
-                    await Task.yield()
-                    searching = true
                 }
             }
         }
@@ -215,5 +207,41 @@ struct Inspector: View {
         var buf = [CChar](repeating:0,count:4096)
         executable(row.job.pid,&buf)
         return buf[0] == 0 ? "Unavailable" : buf.withUnsafeBufferPointer { String(cString:$0.baseAddress!) }
+    }
+}
+
+private struct ProcessSearch: NSViewRepresentable {
+    var model:Monitor
+    @MainActor final class Delegate:NSObject,NSTextFieldDelegate {
+        let model:Monitor
+        init(_ model:Monitor) { self.model = model }
+        func controlTextDidChange(_ note:Notification) {
+            if let field = note.object as? NSTextField { model.query = field.stringValue }
+        }
+    }
+    func makeCoordinator() -> Delegate { Delegate(model) }
+    func makeNSView(context:Context) -> NSTextField {
+        let field = NSTextField()
+        field.placeholderString = "Name or PID"
+        field.isBezeled = false
+        field.drawsBackground = false
+        field.usesSingleLineMode = true
+        field.focusRingType = .none
+        field.font = .systemFont(ofSize:13)
+        field.delegate = context.coordinator
+        field.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
+        return field
+    }
+    func updateNSView(_ field:NSTextField,context:Context) {
+        if field.stringValue != model.query { field.stringValue = model.query }
+        if model.find {
+            Task { @MainActor in
+                for _ in 0..<15 where field.window == nil { try? await Task.sleep(for:.milliseconds(20)) }
+                guard model.find, let window = field.window else { return }
+                window.makeFirstResponder(field)
+                field.selectText(nil)
+                model.find = false
+            }
+        }
     }
 }
