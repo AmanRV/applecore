@@ -121,22 +121,28 @@ actor Sampler {
             return
         }
         guard reader == nil else { return }
-        let p = Process(), pipe = Pipe()
+        // nettop block-buffers pipes, but flushes every row on a terminal.
+        var master:Int32 = -1, slave:Int32 = -1
+        guard openpty(&master,&slave,nil,nil,nil) == 0 else { return }
+        let input = FileHandle(fileDescriptor:master,closeOnDealloc:true)
+        let output = FileHandle(fileDescriptor:slave,closeOnDealloc:true)
+        let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/nettop")
         p.arguments = ["-n","-P","-x","-L","0","-J","bytes_in,bytes_out"]
-        p.standardOutput = pipe
+        p.standardOutput = output
         p.standardError = FileHandle.nullDevice
         do { try p.run() } catch { return }
+        try? output.close()
         reader = p
         Task {
             var batch = [Int32: Double](), old = [Int32: Double]()
             var start = 0.0
             do {
-                for try await line in pipe.fileHandleForReading.bytes.lines {
+                for try await line in input.bytes.lines {
                     guard reader === p else { return }
                     if line.hasPrefix(",bytes_in") {
                         let now = ProcessInfo.processInfo.systemUptime
-                        traffic = batch.mapValues { _ in -1.0 }
+                        traffic = [:]
                         for (pid, bytes) in batch { traffic[pid] = rate(bytes, old[pid], now - start) }
                         networkTime = now
                         start = now

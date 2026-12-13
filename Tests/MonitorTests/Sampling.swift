@@ -58,3 +58,23 @@ import Probe
     #expect(rows.count > 1)
     print("CPU", b.cpu, "memory", b.machine.used, "GPU", b.machine.gpu, "read", b.read, "network", b.down, "processes", rows.count)
 }
+
+@Test func optionalTraffic() async throws {
+    let sampler = Sampler()
+    await sampler.network(true)
+    _ = await sampler.snapshot(apps: [:])
+    try await Task.sleep(for: .seconds(5))
+    let (_, rows) = await sampler.snapshot(apps: [:])
+    await sampler.network(false)
+    let (_, stopped) = await sampler.snapshot(apps: [:])
+    #expect(stopped.allSatisfy { $0.network < 0 })
+    #expect(rows.contains { $0.network >= 0 })
+    print("Network rows with counters:",rows.filter { $0.network >= 0 }.count)
+}
+
+@Test func formatting() {
+    #expect(speed(-1) == "—")
+    #expect(speed(1000) == "1.0 KB/s")
+    #expect(bytes(1024) == "1.0 KB")
+    #expect(percent(-1) == "—")
+}

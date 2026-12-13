@@ -12,6 +12,7 @@ import Probe
         .defaultSize(width: 1110, height: 720)
         .commands {
             CommandMenu("Monitor") {
+                Button("Find Process") { model.performance = false; model.find += 1 }.keyboardShortcut("f")
                 Button("Processes") { model.performance = false }.keyboardShortcut("1")
                 Button("Performance") { model.performance = true }.keyboardShortcut("2")
                 Button("System") { model.system = true }.keyboardShortcut("3")
@@ -28,10 +29,12 @@ import Probe
     var paused = false
     var network = false
     var groups = true
-    var order = [KeyPathComparator(\Row.cpu, order:.reverse)]
+    var sortKey = "CPU"
+    var ascending = false
     var expanded = Set<Identity>()
     var interval = 1.0
     var metric = Metric.cpu
+    var find = 0
     var query = ""
     var rows = [Row]()
     var history = [Sample]()
@@ -64,6 +67,7 @@ import Probe
                 if images.keys.sorted() != icons.keys.sorted() { icons = images }
                 let (s, list) = await sampler.snapshot(apps: names)
                 rows = list
+                if !expanded.isEmpty { expanded.formIntersection(list.map(\.id)) }
                 history.removeAll { s.time - $0.time > 60 }
                 history.append(s)
                 if selected == nil && selection != nil { selection = nil }
@@ -123,6 +127,7 @@ struct Dashboard: View {
                     .listRowBackground(model.system ? Color.accentColor.opacity(0.17) : .clear)
                 }
             }
+            .listStyle(.sidebar)
             .navigationSplitViewColumnWidth(min: 195, ideal: 225, max: 300)
         } detail: {
             Group {
@@ -167,9 +172,11 @@ struct Dashboard: View {
                     }
                 }
             }
-            .background {
-                Button("Find") { model.performance = false; searching = true }
-                    .keyboardShortcut("f").hidden()
+            .onChange(of:model.find) {
+                Task { @MainActor in
+                    await Task.yield()
+                    searching = true
+                }
             }
         }
         .sheet(item:$model.details) { row in Inspector(row:row) }
