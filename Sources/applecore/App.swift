@@ -14,6 +14,7 @@ import Probe
             CommandMenu("Monitor") {
                 Button("Processes") { model.performance = false }.keyboardShortcut("1")
                 Button("Performance") { model.performance = true }.keyboardShortcut("2")
+                Button("System") { model.system = true }.keyboardShortcut("3")
                 Button(model.paused ? "Resume" : "Pause") { model.paused.toggle() }.keyboardShortcut("p")
             }
         }
@@ -21,7 +22,9 @@ import Probe
 }
 
 @MainActor @Observable final class Monitor {
-    var performance = false
+    var system = false
+    var hardware: Hardware?
+    var performance = false { didSet { system = false } }
     var paused = false
     var network = false
     var groups = true
@@ -48,7 +51,7 @@ import Probe
 
     func run() async {
         while !Task.isCancelled {
-            await sampler.network(network && !paused && !performance)
+            await sampler.network(network && !paused && !performance && !system)
             if !paused {
                 let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
                 var names = [Int32: String]()
@@ -93,7 +96,7 @@ struct Dashboard: View {
                                 .padding(.vertical, 6).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .listRowBackground(model.performance == performance ? Color.accentColor.opacity(0.17) : .clear)
+                        .listRowBackground(!model.system && model.performance == performance ? Color.accentColor.opacity(0.17) : .clear)
                     }
                 }
                 Section("Resources") {
@@ -111,27 +114,25 @@ struct Dashboard: View {
                                 Graph(history: model.history, metric: metric, mini: true).frame(height: 31)
                             }.padding(.vertical,5).contentShape(Rectangle())
                         }.buttonStyle(.plain)
-                        .listRowBackground(model.performance && model.metric == metric ? metric.color.opacity(0.13) : .clear)
+                        .listRowBackground(!model.system && model.performance && model.metric == metric ? metric.color.opacity(0.13) : .clear)
                     }
+                    Button { model.system = true } label: {
+                        Label("System",systemImage:"desktopcomputer").font(.body.weight(.medium))
+                            .frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,6).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    .listRowBackground(model.system ? Color.accentColor.opacity(0.17) : .clear)
                 }
-            }
-            .safeAreaInset(edge: .bottom) {
-                HStack {
-                    Circle().fill(model.paused ? .orange : Color.green).frame(width: 7)
-                    Text(model.paused ? "Paused" : "Live · \(model.interval.formatted()) s")
-                    Spacer()
-                    Text("\(model.sample.count) processes")
-                }.font(.caption).foregroundStyle(.secondary).padding()
             }
             .navigationSplitViewColumnWidth(min: 195, ideal: 225, max: 300)
         } detail: {
             Group {
-                if model.performance { Performance(model: model) }
+                if model.system { SystemPage(model:model) }
+                else if model.performance { Performance(model: model) }
                 else { Processes(model: model) }
             }
-            .navigationTitle(model.performance ? "Performance" : "Processes")
+            .navigationTitle(model.system ? "System" : model.performance ? "Performance" : "Processes")
             .toolbar {
-                if !model.performance {
+                if !model.performance && !model.system {
                     ToolbarItem {
                         HStack {
                             Image(systemName:"magnifyingglass").foregroundStyle(.secondary)
